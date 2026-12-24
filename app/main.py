@@ -13,6 +13,8 @@ from fastapi import FastAPI, HTTPException, Response, status
 from pydantic import BaseModel, ConfigDict
 from prometheus_fastapi_instrumentator import Instrumentator
 
+from fastapi.middleware.cors import CORSMiddleware
+
 # Configure logging
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger(__name__)
@@ -90,6 +92,14 @@ async def lifespan(app: FastAPI):
     model_loaded = False
 
 app = FastAPI(title="Fraud Detection API", lifespan=lifespan)
+# CORS configuration
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 # Prometheus metrics
 instrumentator.instrument(app)
@@ -132,32 +142,26 @@ def preprocess_features(raw_features: dict) -> np.ndarray:
     
     for col in categorical_cols:
         val = raw_features.get(col)
+
         if val is None or val == "":
             str_val = "missing"
         else:
             try:
-                if pd.isna(val):
-                    str_val = "missing"
-                else:
-                    str_val = str(val)
+                str_val = "missing" if pd.isna(val) else str(val)
             except (ValueError, TypeError):
                 str_val = "missing"
-            
+
         le = label_encoders.get(col)
-        if le:
-            if str_val not in le.classes_:
-                str_val = "missing"
-            # It's possible "missing" is also not in classes if it never appeared in training
-            if str_val not in le.classes_:
-                str_val = le.classes_[0] if len(le.classes_) > 0 else "0"
-                
-            try:
-                clean_features[col] = le.transform([str_val])[0]
-            except Exception:
-                clean_features[col] = 0
+
+        if le is not None:
+            if str_val in le.classes_:
+                clean_features[col] = int(le.transform([str_val])[0])
+            else:
+                # Match the training pipeline for unknown categories.
+                clean_features[col] = -1
         else:
-            clean_features[col] = 0
-            
+            clean_features[col] = -1
+
     # Reorder columns exactly as in feature_columns
     ordered_features = {col: clean_features.get(col, 0) for col in feature_columns}
     df = pd.DataFrame([ordered_features])
@@ -195,11 +199,19 @@ async def predict(transaction: TransactionInput):
         app_metrics.record(probability, is_fraud)
         
         # SHAP
+        
         shap_values_raw = explainer.shap_values(X_array)
+
         if isinstance(shap_values_raw, list):
-            shap_vals = shap_values_raw[1][0]
+            shap_vals = np.asarray(shap_values_raw[-1])[0]
         else:
-            shap_vals = shap_values_raw[0]
+            shap_array = np.asarray(shap_values_raw)
+
+            if shap_array.ndim == 3:
+                shap_vals = shap_array[0, :, -1]
+            else:
+                shap_vals = shap_array[0]
+
             
         # Top 5 features by absolute SHAP value
         feature_importance = [

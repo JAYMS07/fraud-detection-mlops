@@ -9,3 +9,14 @@ requirements_freeze.txt
 mlflow.db
 load_test/load_test_report2.html
 load_test/load_test_report3.html
+
+# cd "C:\Users\jaysa\DSML49\AIML-Projects\fraud-detection-mlops"
+# 
+# Local environments
+.venv/
+
+# Dataset archives
+*.zip
+
+# Local backup files
+model/train_backup.py

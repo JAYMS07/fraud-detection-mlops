@@ -1,0 +1,22 @@
+.backend-status {
+  position: fixed;
+  top: 12px;
+  right: 20px;
+  z-index: 1000;
+  padding: 8px 14px;
+  background: #171d2b;
+  color: #a5b4fc;
+  border: 1px solid #30384b;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+@media (max-width: 600px) {
+  .backend-status {
+    top: 8px;
+    right: 8px;
+    padding: 6px 9px;
+    font-size: 10px;
+  }
+}
